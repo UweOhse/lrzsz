@@ -2075,6 +2075,64 @@ echo "mode=$mode"
 if test "$mode" = all -o "$mode" = xerrors -o "$mode" = "errors" -o "$mode" = "x" ; then
     xerrors
 fi
+if test "$mode" = ysignal || {
+    test -z "$ONLY$selectedtests" && test "$(uname -s)" = Linux &&
+    command -v python3 >/dev/null && { test "$mode" = all || test "$mode" = y; }
+}; then
+    echo "checking YMODEM signal cleanup on a pty"
+    python3 - "$RZ" <<'PY' || exit 1
+import fcntl
+import os
+import select
+import signal
+import subprocess
+import sys
+import termios
+
+
+def check(case):
+    master, slave = os.openpty()
+    saved = termios.tcgetattr(slave)
+    # Keep a reference to the same open file description as the child.
+    reader, writer = (master, slave) if case == "stopped" else os.pipe()
+    flags = fcntl.fcntl(writer, fcntl.F_GETFL)
+    rz = subprocess.Popen([sys.argv[1], "-q", "-g"], stdin=slave, stdout=writer)
+    try:
+        if not select.select([reader], [], [], 3)[0] or os.read(reader, 1) != b"C":
+            sys.exit("lrz did not start YMODEM")
+        if case == "stopped":
+            termios.tcflow(slave, termios.TCOOFF)
+        elif case == "broken":
+            os.close(reader)
+            reader = None
+        rz.terminate()
+        try:
+            status = rz.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            sys.exit("lrz hung on SIGTERM with %s output" % case)
+        if status != 128 + signal.SIGTERM:
+            sys.exit("unexpected exit status %d with %s output" % (status, case))
+        if termios.tcgetattr(slave) != saved:
+            sys.exit("lrz left the tty in transfer mode")
+        if fcntl.fcntl(writer, fcntl.F_GETFL) != flags:
+            sys.exit("lrz changed the shared file status flags")
+        if case == "writable":
+            os.close(writer)
+            writer = None
+            if os.read(reader, 64) != b"\x18" * 10 + b"\x08" * 10:
+                sys.exit("missing cancellation burst")
+    finally:
+        if rz.poll() is None:
+            rz.kill()
+            rz.wait()
+        for fd in {master, slave, reader, writer} - {None}:
+            os.close(fd)
+
+
+for case in ("stopped", "broken", "writable"):
+    check(case)
+PY
+fi
 if test "$mode" = all -o "$mode" = yerrors -o "$mode" = "errors" -o "$mode" = "y" ; then
     yerrors
 fi
