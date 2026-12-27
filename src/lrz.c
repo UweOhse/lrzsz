@@ -429,7 +429,7 @@ main(int argc, char *argv[])
 		exitcode=0x80;
 		canit(STDOUT_FILENO);
 	}
-	io_mode(0,0);
+	io_mode(0, !exitcode && protocol == ZM_YMODEM ? IO_RESTORE_CLEAN : 0);
 	if (exitcode && !zmodem_requested)	/* bellow again with all thy might. */
 		canit(STDOUT_FILENO);
 	if (Verbose)

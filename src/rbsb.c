@@ -242,6 +242,7 @@ io_mode(int fd, int n)
 			DPRINTF(DEBUG_TTY, "tcsetattr failed: %s\n", strerror(errno));
 		Baudrate = getspeed(cfgetospeed(&tty));
 		return OK;
+	case IO_RESTORE_CLEAN:
 	case 0:
 		if(!did0)
 			return ERROR;
@@ -249,7 +250,8 @@ io_mode(int fd, int n)
 			if (tcsetattr(fd,TCSANOW,&oldtty) < 0)
 				lrzsz_warning(0, _("tcsetattr failed: %s"), strerror(errno));
 		}
-		tcflush(fd,TCIOFLUSH); /* flush input queue */
+		if (n != IO_RESTORE_CLEAN)
+			tcflush(fd,TCIOFLUSH);
 		tcflow(fd,TCOON); /* restart output */
 
 		return OK;
