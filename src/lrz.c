@@ -137,7 +137,23 @@ bibi_sighandler(int n)
 
 	if (zmodem_requested)
 		zmputs(Attn);
-	canit(STDOUT_FILENO);
+	if (protocol == ZM_YMODEM) {
+		int flags;
+		sigset_t mask;
+
+		/* A stopped tty can block the cancel write indefinitely.
+		 * Another signal (including SIGPIPE) must not interrupt
+		 * restoration of the shared open file description. */
+		sigfillset(&mask);
+		sigprocmask(SIG_BLOCK, &mask, NULL);
+		flags = fcntl(STDOUT_FILENO, F_GETFL);
+		if (flags >= 0 && fcntl(STDOUT_FILENO, F_SETFL, flags | O_NONBLOCK) == 0) {
+			canit(STDOUT_FILENO);
+			(void)fcntl(STDOUT_FILENO, F_SETFL, flags);
+		}
+	} else {
+		canit(STDOUT_FILENO);
+	}
 	io_mode(0,0);
 	errno = saved_errno;
 	_exit(128+n);
