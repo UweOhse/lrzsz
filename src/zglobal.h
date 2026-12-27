@@ -190,6 +190,7 @@ int rdchk (int fd);
  * determined/changed; the next io_mode call with n != 0 retries. The
  * return value is advisory: most callers are best-effort cleanups, the
  * startup call sites warn on ERROR and continue. */
+#define IO_RESTORE_CLEAN (-1) /* Restore tty without discarding queued data. */
 int io_mode (int fd, int n);
 void sendbrk (int fd);
 void purgeline (int fd);

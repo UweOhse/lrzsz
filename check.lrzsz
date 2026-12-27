@@ -2084,6 +2084,60 @@ fi
 if test "$mode" = all -o "$mode" = xcompat -o "$mode" = "compat" -o "$mode" = "x" ; then
     xcompat
 fi
+if test "$mode" = yack || {
+    test -z "$ONLY$selectedtests" && test "$(uname -s)" = Linux &&
+    command -v python3 >/dev/null && { test "$mode" = all || test "$mode" = y; }
+}; then
+    echo "checking YMODEM closing ACK on a pty"
+    python3 - "$RZ" <<'PY' || exit 1
+import fcntl
+import os
+import select
+import struct
+import subprocess
+import sys
+import termios
+import time
+
+master, slave = os.openpty()
+saved = termios.tcgetattr(slave)
+# Packet mode also reports a flush when the ACK happened to escape it.
+fcntl.ioctl(master, termios.TIOCPKT, struct.pack("i", 1))
+rz = subprocess.Popen([sys.argv[1], "-q", "-g"], stdin=slave, stdout=slave)
+try:
+    # Wait for both the CRC request and the input purge that follows it.
+    deadline = time.monotonic() + 3
+    request = b""
+    flags = 0
+    while not (request and flags & termios.TIOCPKT_FLUSHREAD):
+        if not select.select([master], [], [], max(0, deadline - time.monotonic()))[0]:
+            sys.exit("lrz did not start YMODEM")
+        packet = os.read(master, 256)
+        flags |= packet[0]
+        request += packet[1:]
+    if request != b"C":
+        sys.exit("expected a CRC request")
+
+    # Empty batch: block zero, 128 zero bytes, CRC 0. Read only after exit.
+    os.write(master, b"\x01\x00\xff" + bytes(130))
+    if rz.wait(timeout=3) != 0 or termios.tcgetattr(slave) != saved:
+        sys.exit("lrz did not exit cleanly and restore the tty")
+    reply = b""
+    while select.select([master], [], [], 0.1)[0]:
+        packet = os.read(master, 256)
+        if packet[0] & termios.TIOCPKT_FLUSHWRITE:
+            sys.exit("lrz flushed output after the closing block")
+        reply += packet[1:]
+    if reply != b"\x06":
+        sys.exit("missing final YMODEM ACK")
+finally:
+    if rz.poll() is None:
+        rz.kill()
+        rz.wait()
+    os.close(master)
+    os.close(slave)
+PY
+fi
 if test "$mode" = all -o "$mode" = ycompat -o "$mode" = "compat" -o "$mode" = "y" ; then
     ycompat
 fi
